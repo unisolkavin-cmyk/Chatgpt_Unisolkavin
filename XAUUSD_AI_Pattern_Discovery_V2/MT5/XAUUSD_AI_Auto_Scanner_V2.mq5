@@ -184,7 +184,7 @@ bool ExportTicks(const string symbol, const datetime from_time,
       {
          for(int i = 0; i < copied; i++)
          {
-            if(ticks[i].time_msc <= last_written)
+            if((long)ticks[i].time_msc <= (long)last_written)
                continue;
             FileWrite(handle, (long)ticks[i].time_msc,
                DoubleToString(ticks[i].bid,_Digits),
