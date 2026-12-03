@@ -9,7 +9,7 @@
 
 input ENUM_TIMEFRAMES InpTimeframe = PERIOD_M15;
 input string InpFilePrefix = "XAUUSD_AI_V2";
-input int InpTickChunkDays = 1;
+input int InpTickChunkDays = 7;
 
 #define TIMER_INTERVAL_SECONDS 1
 #define BAR_BATCH_SIZE 1500
@@ -290,7 +290,7 @@ void ProcessBarsBatch()
 {
    if(g_bar_phase==PHASE_BARS)
    {
-      int stop=MathMin(g_bar_index+BAR_BATCH_SIZE,g_bar_count);
+      int stop=g_bar_index+BAR_BATCH_SIZE;\n      if(stop>g_bar_count) stop=g_bar_count;
       for(;g_bar_index<stop;g_bar_index++)
       {
          MqlRates r=g_rates[g_bar_index];
@@ -305,7 +305,7 @@ void ProcessBarsBatch()
    }
    else
    {
-      long stop=MathMin(g_pattern_index+PATTERN_BATCH_SIZE,g_pattern_total);
+      long stop=g_pattern_index+PATTERN_BATCH_SIZE;\n      if(stop>g_pattern_total) stop=g_pattern_total;
       for(;g_pattern_index<stop;g_pattern_index++)
          WriteOnePattern(g_pattern_index);
       g_pattern_done=g_pattern_index;
