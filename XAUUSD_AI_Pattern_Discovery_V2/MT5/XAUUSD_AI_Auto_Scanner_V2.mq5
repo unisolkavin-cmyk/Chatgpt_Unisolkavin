@@ -1,25 +1,25 @@
 //+------------------------------------------------------------------+
 //| XAUUSD_AI_Auto_Scanner_V2.mq5                                    |
-//| Responsive M15 historical bars, patterns and tick exporter.      |
+//| Responsive M15 patterns and monthly M1 OHLC exporter.              |
 //| Research only: this EA does not place or manage trades.           |
 //+------------------------------------------------------------------+
 #property strict
-#property version   "2.10"
-#property description "XAUUSD AI scanner with progress and cancel controls"
+#property version   "3.00"
+#property description "XAUUSD M15 pattern scanner with M1 OHLC outcome data"
 
 input ENUM_TIMEFRAMES InpTimeframe = PERIOD_M15;
 input string InpFilePrefix = "XAUUSD_AI_V2";
-input int InpTickChunkDays = 7;
+input int InpM1ChunkMonths = 1;
 
 #define TIMER_INTERVAL_SECONDS 1
 #define BAR_BATCH_SIZE 1500
 #define PATTERN_BATCH_SIZE 350
 
-enum ENUM_EXPORT_MODE { EXPORT_IDLE=0, EXPORT_BARS=1, EXPORT_TICKS=2 };
+enum ENUM_EXPORT_MODE { EXPORT_IDLE=0, EXPORT_BARS=1, EXPORT_M1=2 };
 enum ENUM_BAR_PHASE { PHASE_BARS=0, PHASE_PATTERNS=1 };
 
 string BTN_BARS="XAI_BTN_BARS";
-string BTN_TICKS="XAI_BTN_TICKS";
+string BTN_M1="XAI_BTN_M1";
 string BTN_CANCEL="XAI_BTN_CANCEL";
 string LBL_STATUS="XAI_LBL_STATUS";
 
@@ -32,17 +32,16 @@ int g_pattern_index=0;
 long g_pattern_total=0;
 long g_pattern_done=0;
 long g_bar_done=0;
-long g_tick_count=0;
+long g_m1_count=0;
 long g_total_work=0;
 ulong g_started_ms=0;
-ulong g_tick_from_ms=0;
-ulong g_tick_to_ms=0;
-ulong g_tick_cursor_ms=0;
-ulong g_tick_chunk_ms=86400000;
+datetime g_m1_from=0;
+datetime g_m1_to=0;
+datetime g_m1_cursor=0;
 int g_bar_file=INVALID_HANDLE;
 int g_pattern_file=INVALID_HANDLE;
 int g_candle_file=INVALID_HANDLE;
-int g_tick_file=INVALID_HANDLE;
+int g_m1_file=INVALID_HANDLE;
 bool g_cancel_requested=false;
 string g_status="Ready. Choose an export button.";
 
@@ -51,7 +50,7 @@ int OnInit()
    CreateUi();
    EventSetTimer(TIMER_INTERVAL_SECONDS);
    Print("XAUUSD AI Scanner V2.10 initialized on ",_Symbol,
-         ". Select Export bars + patterns or Export ticks.");
+         ". Select Export bars + patterns or Export M1 OHLC.");
    return INIT_SUCCEEDED;
 }
 
@@ -60,7 +59,7 @@ void OnDeinit(const int reason)
    EventKillTimer();
    CloseAllFiles();
    ObjectDelete(0,BTN_BARS);
-   ObjectDelete(0,BTN_TICKS);
+   ObjectDelete(0,BTN_M1);
    ObjectDelete(0,BTN_CANCEL);
    ObjectDelete(0,LBL_STATUS);
 }
@@ -90,7 +89,7 @@ void CreateButton(const string name,const string caption,
 void CreateUi()
 {
    CreateButton(BTN_BARS,"1. EXPORT BARS + PATTERNS",12,20,220,clrDarkGreen);
-   CreateButton(BTN_TICKS,"2. EXPORT TICKS",240,20,150,clrDarkSlateBlue);
+   CreateButton(BTN_M1,"2. EXPORT M1 OHLC",240,20,170,clrDarkSlateBlue);
    CreateButton(BTN_CANCEL,"CANCEL",398,20,90,clrFireBrick);
 
    ObjectDelete(0,LBL_STATUS);
@@ -113,11 +112,10 @@ void UpdateStatus(const double progress,const string detail)
 
    string text_status=StringFormat("%s | %.1f%% | Elapsed: %s",
       detail,progress,FormatElapsed(elapsed));
-   if(g_mode==EXPORT_TICKS)
+   if(g_mode==EXPORT_M1)
    {
-      datetime current=(datetime)(g_tick_cursor_ms/1000);
-      text_status+=StringFormat("\nCurrent date: %s | Ticks exported: %I64d",
-         TimeToString(current,TIME_DATE|TIME_MINUTES),g_tick_count);
+      text_status+=StringFormat("\nCurrent month: %s | M1 bars exported: %I64d",
+         TimeToString(g_m1_cursor,TIME_DATE|TIME_MINUTES),g_m1_count);
    }
    else if(g_mode==EXPORT_BARS)
    {
@@ -164,7 +162,7 @@ void CloseAllFiles()
    if(g_bar_file!=INVALID_HANDLE) { FileClose(g_bar_file); g_bar_file=INVALID_HANDLE; }
    if(g_pattern_file!=INVALID_HANDLE) { FileClose(g_pattern_file); g_pattern_file=INVALID_HANDLE; }
    if(g_candle_file!=INVALID_HANDLE) { FileClose(g_candle_file); g_candle_file=INVALID_HANDLE; }
-   if(g_tick_file!=INVALID_HANDLE) { FileClose(g_tick_file); g_tick_file=INVALID_HANDLE; }
+   if(g_m1_file!=INVALID_HANDLE) { FileClose(g_m1_file); g_m1_file=INVALID_HANDLE; }
 }
 
 void FinishExport(const string message)
@@ -204,8 +202,8 @@ void OnChartEvent(const int id,const long &lparam,
    }
    if(sparam==BTN_BARS)
       StartBarsExport();
-   else if(sparam==BTN_TICKS)
-      StartTicksExport();
+   else if(sparam==BTN_M1)
+      StartM1Export();
 }
 
 void OnTimer()
@@ -220,8 +218,8 @@ void OnTimer()
 
    if(g_mode==EXPORT_BARS)
       ProcessBarsBatch();
-   else if(g_mode==EXPORT_TICKS)
-      ProcessTickChunk();
+   else if(g_mode==EXPORT_M1)
+      ProcessM1Month();
 }
 
 bool LoadHistory()
@@ -354,68 +352,71 @@ void WriteOnePattern(const long ordinal)
    }
 }
 
-void StartTicksExport()
+datetime GetNextMonth(const datetime value)
 {
-   if(!LoadHistory())
-      return;
-   if(!OpenCsv(InpFilePrefix+"_Ticks.csv",g_tick_file))
-      return;
-
-   FileWrite(g_tick_file,"time_msc","bid","ask","last","volume","flags");
-   g_tick_from_ms=(ulong)g_rates[0].time*1000;
-   g_tick_to_ms=(ulong)(g_rates[g_bar_count-1].time+
-                        PeriodSeconds(InpTimeframe))*1000+999;
-   g_tick_cursor_ms=g_tick_from_ms;
-   g_tick_chunk_ms=(ulong)MathMax(1,InpTickChunkDays)*86400000;
-   g_tick_count=0;
-   g_started_ms=GetTickCount64();
-   g_cancel_requested=false;
-   g_mode=EXPORT_TICKS;
-   UpdateStatus(0.0,"Starting tick export");
+   MqlDateTime dt;
+   TimeToStruct(value,dt);
+   dt.day=1; dt.hour=0; dt.min=0; dt.sec=0;
+   dt.mon++;
+   if(dt.mon>12) { dt.mon=1; dt.year++; }
+   return StructToTime(dt);
 }
 
-void ProcessTickChunk()
+void StartM1Export()
 {
-   if(g_tick_cursor_ms>g_tick_to_ms)
+   if(!LoadHistory()) return;
+   if(!OpenCsv(InpFilePrefix+"_M1_Bars.csv",g_m1_file)) return;
+   FileWrite(g_m1_file,"symbol","time","open","high","low","close",
+             "tick_volume","spread","real_volume");
+   g_m1_from=g_rates[0].time;
+   g_m1_to=g_rates[g_bar_count-1].time+PeriodSeconds(InpTimeframe)-60;
+   g_m1_cursor=g_m1_from;
+   g_m1_count=0;
+   g_started_ms=GetTickCount64();
+   g_cancel_requested=false;
+   g_mode=EXPORT_M1;
+   UpdateStatus(0.0,"Starting M1 OHLC export");
+}
+
+void ProcessM1Month()
+{
+   if(g_m1_cursor>g_m1_to)
    {
-      FinishExport(StringFormat("Tick export completed. Total ticks exported: %I64d. Check broker tick-history coverage.",g_tick_count));
+      FinishExport(StringFormat("M1 OHLC export completed. Total M1 bars: %I64d. CSV is in MQL5/Files.",g_m1_count));
       return;
    }
 
-   ulong chunk_end=g_tick_cursor_ms+g_tick_chunk_ms-1;
-   if(chunk_end>g_tick_to_ms)
-      chunk_end=g_tick_to_ms;
+   datetime next_month=GetNextMonth(g_m1_cursor);
+   datetime chunk_end=next_month-60;
+   if(chunk_end>g_m1_to) chunk_end=g_m1_to;
 
-   MqlTick ticks[];
+   MqlRates m1[];
+   ArraySetAsSeries(m1,false);
    ResetLastError();
-   int copied=CopyTicksRange(_Symbol,ticks,COPY_TICKS_ALL,
-                             g_tick_cursor_ms,chunk_end);
+   int copied=CopyRates(_Symbol,PERIOD_M1,g_m1_cursor,chunk_end,m1);
    if(copied<0)
    {
-      Print("CopyTicksRange error for ",TimeToString((datetime)(g_tick_cursor_ms/1000)),
+      Print("CopyRates M1 error for ",TimeToString(g_m1_cursor,TIME_DATE),
             " error ",GetLastError());
    }
    else
    {
-      // Do not deduplicate by time_msc: multiple legitimate ticks can share
-      // the same millisecond timestamp. Chunk ranges are non-overlapping.
       for(int i=0;i<copied;i++)
       {
-         FileWrite(g_tick_file,(long)ticks[i].time_msc,
-            DoubleToString(ticks[i].bid,_Digits),
-            DoubleToString(ticks[i].ask,_Digits),
-            DoubleToString(ticks[i].last,_Digits),
-            (long)ticks[i].volume,(int)ticks[i].flags);
+         FileWrite(g_m1_file,_Symbol,(long)m1[i].time,
+            DoubleToString(m1[i].open,_Digits),DoubleToString(m1[i].high,_Digits),
+            DoubleToString(m1[i].low,_Digits),DoubleToString(m1[i].close,_Digits),
+            (long)m1[i].tick_volume,m1[i].spread,(long)m1[i].real_volume);
       }
-      g_tick_count+=(long)copied;
+      g_m1_count+=(long)copied;
    }
 
-   g_tick_cursor_ms=chunk_end+1;
-   double pct=100.0*(double)(g_tick_cursor_ms-g_tick_from_ms)/
-                    (double)(g_tick_to_ms-g_tick_from_ms+1);
+   g_m1_cursor=next_month;
+   double total=(double)(g_m1_to-g_m1_from+60);
+   double pct=(total>0)?100.0*(double)(g_m1_cursor-g_m1_from)/total:100.0;
    if(pct>100.0) pct=100.0;
-   UpdateStatus(pct,"Exporting ticks");
-   if(g_tick_cursor_ms>g_tick_to_ms)
-      FinishExport(StringFormat("Tick export completed. Total ticks exported: %I64d. Check broker tick-history coverage.",g_tick_count));
+   UpdateStatus(pct,"Exporting M1 OHLC");
+   if(g_m1_cursor>g_m1_to)
+      FinishExport(StringFormat("M1 OHLC export completed. Total M1 bars: %I64d. CSV is in MQL5/Files.",g_m1_count));
 }
 //+------------------------------------------------------------------+
