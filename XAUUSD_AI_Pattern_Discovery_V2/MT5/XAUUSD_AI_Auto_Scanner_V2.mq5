@@ -43,6 +43,8 @@ int g_bar_file=INVALID_HANDLE;
 int g_pattern_file=INVALID_HANDLE;
 int g_candle_file=INVALID_HANDLE;
 int g_tick_file=INVALID_HANDLE;
+int g_coverage_file=INVALID_HANDLE;
+string g_tick_month_file="";
 bool g_cancel_requested=false;
 string g_status="Ready. Choose an export button.";
 
@@ -165,6 +167,8 @@ void CloseAllFiles()
    if(g_pattern_file!=INVALID_HANDLE) { FileClose(g_pattern_file); g_pattern_file=INVALID_HANDLE; }
    if(g_candle_file!=INVALID_HANDLE) { FileClose(g_candle_file); g_candle_file=INVALID_HANDLE; }
    if(g_tick_file!=INVALID_HANDLE) { FileClose(g_tick_file); g_tick_file=INVALID_HANDLE; }
+   if(g_coverage_file!=INVALID_HANDLE) { FileClose(g_coverage_file); g_coverage_file=INVALID_HANDLE; }
+   g_tick_month_file="";
 }
 
 void FinishExport(const string message)
@@ -354,19 +358,45 @@ void WriteOnePattern(const long ordinal)
    }
 }
 
+bool OpenMonthlyTickFile(const ulong timestamp_ms)
+{
+   MqlDateTime dt;
+   TimeToStruct((datetime)(timestamp_ms/1000),dt);
+   string filename=StringFormat("%s_Ticks_%04d_%02d.csv",InpFilePrefix,dt.year,dt.mon);
+   if(filename==g_tick_month_file && g_tick_file!=INVALID_HANDLE) return true;
+   if(g_tick_file!=INVALID_HANDLE) { FileClose(g_tick_file); g_tick_file=INVALID_HANDLE; }
+   if(!OpenCsv(filename,g_tick_file)) return false;
+   FileWrite(g_tick_file,"time_msc","bid","ask","last","volume","flags");
+   g_tick_month_file=filename;
+   return true;
+}
+
+ulong MonthEndMilliseconds(const ulong timestamp_ms)
+{
+   MqlDateTime dt;
+   TimeToStruct((datetime)(timestamp_ms/1000),dt);
+   dt.day=1; dt.hour=0; dt.min=0; dt.sec=0;
+   dt.mon++;
+   if(dt.mon>12) { dt.mon=1; dt.year++; }
+   return (ulong)StructToTime(dt)*1000-1;
+}
+
 void StartTicksExport()
 {
    if(!LoadHistory())
       return;
-   if(!OpenCsv(InpFilePrefix+"_Ticks.csv",g_tick_file))
-      return;
+   if(!OpenCsv(InpFilePrefix+"_Tick_Coverage.csv",g_coverage_file)) return;
+   FileWrite(g_coverage_file,"chunk_start_msc","chunk_end_msc","ticks_copied","status","error_code");
 
    FileWrite(g_tick_file,"time_msc","bid","ask","last","volume","flags");
    g_tick_from_ms=(ulong)g_rates[0].time*1000;
    g_tick_to_ms=(ulong)(g_rates[g_bar_count-1].time+
                         PeriodSeconds(InpTimeframe))*1000+999;
    g_tick_cursor_ms=g_tick_from_ms;
-   g_tick_chunk_ms=(ulong)MathMax(1,InpTickChunkDays)*86400000;
+   int chunk_days=InpTickChunkDays;
+   if(chunk_days<1) chunk_days=1;
+   g_tick_chunk_ms=(ulong)chunk_days*86400000;
+   g_tick_month_file="";
    g_tick_count=0;
    g_started_ms=GetTickCount64();
    g_cancel_requested=false;
@@ -383,8 +413,15 @@ void ProcessTickChunk()
    }
 
    ulong chunk_end=g_tick_cursor_ms+g_tick_chunk_ms-1;
-   if(chunk_end>g_tick_to_ms)
-      chunk_end=g_tick_to_ms;
+   ulong month_end=MonthEndMilliseconds(g_tick_cursor_ms);
+   if(chunk_end>month_end) chunk_end=month_end;
+   if(chunk_end>g_tick_to_ms) chunk_end=g_tick_to_ms;
+   if(!OpenMonthlyTickFile(g_tick_cursor_ms))
+   {
+      FileWrite(g_coverage_file,(long)g_tick_cursor_ms,(long)chunk_end,0,"FILE_OPEN_ERROR",GetLastError());
+      FinishExport("Tick export stopped: could not open monthly tick CSV.");
+      return;
+   }
 
    MqlTick ticks[];
    ResetLastError();
@@ -392,8 +429,10 @@ void ProcessTickChunk()
                              g_tick_cursor_ms,chunk_end);
    if(copied<0)
    {
+      int copy_error=GetLastError();
       Print("CopyTicksRange error for ",TimeToString((datetime)(g_tick_cursor_ms/1000)),
-            " error ",GetLastError());
+            " error ",copy_error);
+      FileWrite(g_coverage_file,(long)g_tick_cursor_ms,(long)chunk_end,0,"COPY_ERROR",copy_error);
    }
    else
    {
@@ -408,6 +447,8 @@ void ProcessTickChunk()
             (long)ticks[i].volume,(int)ticks[i].flags);
       }
       g_tick_count+=(long)copied;
+      FileWrite(g_coverage_file,(long)g_tick_cursor_ms,(long)chunk_end,copied,
+                (copied==0?"NO_TICKS":"OK"),0);
    }
 
    g_tick_cursor_ms=chunk_end+1;
