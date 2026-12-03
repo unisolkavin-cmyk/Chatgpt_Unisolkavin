@@ -41,6 +41,7 @@ int g_bar_file=INVALID_HANDLE;
 int g_pattern_file=INVALID_HANDLE;
 int g_candle_file=INVALID_HANDLE;
 int g_m1_file=INVALID_HANDLE;
+int g_m1_coverage_file=INVALID_HANDLE;
 bool g_cancel_requested=false;
 string g_status="Ready. Choose an export button.";
 
@@ -162,6 +163,7 @@ void CloseAllFiles()
    if(g_pattern_file!=INVALID_HANDLE) { FileClose(g_pattern_file); g_pattern_file=INVALID_HANDLE; }
    if(g_candle_file!=INVALID_HANDLE) { FileClose(g_candle_file); g_candle_file=INVALID_HANDLE; }
    if(g_m1_file!=INVALID_HANDLE) { FileClose(g_m1_file); g_m1_file=INVALID_HANDLE; }
+   if(g_m1_coverage_file!=INVALID_HANDLE) { FileClose(g_m1_coverage_file); g_m1_coverage_file=INVALID_HANDLE; }
 }
 
 void FinishExport(const string message)
@@ -365,6 +367,8 @@ void StartM1Export()
 {
    if(!LoadHistory()) return;
    if(!OpenCsv(InpFilePrefix+"_M1_Bars.csv",g_m1_file)) return;
+   if(!OpenCsv(InpFilePrefix+"_M1_Coverage.csv",g_m1_coverage_file)) { CloseAllFiles(); return; }
+   FileWrite(g_m1_coverage_file,"month_start","month_end","bars_copied","status","error_code");
    FileWrite(g_m1_file,"symbol","time","open","high","low","close",
              "tick_volume","spread","real_volume");
    g_m1_from=g_rates[0].time;
@@ -395,8 +399,10 @@ void ProcessM1Month()
    int copied=CopyRates(_Symbol,PERIOD_M1,g_m1_cursor,chunk_end,m1);
    if(copied<0)
    {
+      int copy_error=GetLastError();
       Print("CopyRates M1 error for ",TimeToString(g_m1_cursor,TIME_DATE),
-            " error ",GetLastError());
+            " error ",copy_error);
+      FileWrite(g_m1_coverage_file,(long)g_m1_cursor,(long)chunk_end,0,"COPY_ERROR",copy_error);
    }
    else
    {
@@ -408,6 +414,8 @@ void ProcessM1Month()
             (long)m1[i].tick_volume,m1[i].spread,(long)m1[i].real_volume);
       }
       g_m1_count+=(long)copied;
+      FileWrite(g_m1_coverage_file,(long)g_m1_cursor,(long)chunk_end,copied,
+                (copied==0?"NO_BARS":"OK"),0);
    }
 
    g_m1_cursor=next_month;
