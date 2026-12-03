@@ -1,59 +1,38 @@
 # XAUUSD AI Pattern Discovery V2
 
-This project scans XAUUSD M15 history for every consecutive 2-candle and 3-candle window. Overlapping windows are deliberately retained. It exports MT5 bars, pattern definitions, source candles, and available Bid/Ask ticks.
+Scans XAUUSD M15 history for all consecutive 2- and 3-candle patterns, retaining overlaps. Labels use the first strict tick breach, then compare the 2R target against opposite-boundary invalidation. Bid and Ask are evaluated separately.
 
-## Confirmed labelling rule
+## MT5 export
 
-Let `R = pattern_high - pattern_low`.
+1. Copy the MQ5 file to MT5 `MQL5/Experts/`, compile in MetaEditor (F7), and attach to an XAUUSD chart.
+2. Click **EXPORT BARS + PATTERNS**.
+3. Click **EXPORT TICKS** separately. Tick files are split by calendar month; each requested time chunk is logged in a coverage CSV.
+4. Files are in `MQL5/Files/`.
 
-- First strict tick above pattern high selects BUY.
-- First strict tick below pattern low selects SELL.
-- BUY 2R target = `pattern_high + 2*R`.
-- SELL 2R target = `pattern_low - 2*R`.
-- The opposite pattern boundary is the invalidation boundary.
-- Success means the 2R target is reached before the opposite boundary is breached.
-- Failed and incomplete/right-censored observations are retained.
-- Bid and Ask paths are evaluated separately.
+Expected tick files: `XAUUSD_AI_V2_Ticks_YYYY_MM.csv` and `XAUUSD_AI_V2_Tick_Coverage.csv`. Coverage statuses are OK, NO_TICKS, COPY_ERROR, or FILE_OPEN_ERROR. Investigate errors; a zero-tick period is not equivalent to a confirmed complete history range. Same-millisecond ticks are preserved.
 
-## MT5 installation
+## Convert and build
 
-1. MT5 -> File -> Open Data Folder.
-2. Copy `MT5/XAUUSD_AI_Auto_Scanner_V2.mq5` into `MQL5/Experts/`.
-3. Open MetaEditor and compile with F7.
-4. Attach the EA to an XAUUSD chart. The EA requests M15 history regardless of chart timeframe.
-5. Allow the terminal to download history, then click **SCAN + EXPORT AI DATA**.
-6. CSV files are written to `MQL5/Files/`.
+Copy exports into this Python folder. Install dependencies:
 
-Expected exports:
-- `XAUUSD_AI_V2_M15_Bars.csv`
-- `XAUUSD_AI_V2_Patterns.csv`
-- `XAUUSD_AI_V2_Pattern_Candles.csv`
-- `XAUUSD_AI_V2_Ticks.csv`
-
-## Python dataset builder
-
-Install Python packages:
 ```bat
-py -m pip install pandas numpy
+py -m pip install -r requirements.txt
 ```
-Copy the four CSV exports into the `Python` folder and run:
+
+Convert monthly CSVs to compressed Parquet (original CSVs are kept):
+
+```bat
+py convert_ticks_to_parquet.py --folder . --prefix XAUUSD_AI_V2 --compression zstd
+```
+
+Build features and outcomes:
+
 ```bat
 py build_dataset.py --folder . --prefix XAUUSD_AI_V2
 ```
-Output files are created in `AI_Output/`.
 
-Run unit tests from the project root:
-```bat
-py -m unittest discover -s Tests -v
-```
+The builder prefers monthly Parquet, then monthly CSV, then the legacy single tick CSV. It preserves distinct ticks sharing a millisecond timestamp.
 
-## Important limitations
+## Limitations
 
-- The scanner can only export the history available from your MT5 broker/terminal. Tick history may be shorter than bar history.
-- The MQ5 source must be compiled in MetaEditor and tested on your broker terminal; it has not been compiled in this environment.
-- Very long tick histories can produce very large CSV files and lengthy export times.
-- MT5 bar timestamps are Unix seconds; tick timestamps are Unix milliseconds. Python parses both as UTC epoch values to align them.
-- Bid/Ask path labels are market-data observations, not a full execution simulation. Spread-aware entries/exits, commissions, slippage, swaps and fills are not modelled.
-- If history ends before target or invalidation, the observation is right-censored/incomplete, not a failed pattern.
-- Overlapping samples remain in the dataset. Use chronological train/validation/test splits with purging/embargo to prevent leakage.
-- Correlation is descriptive, not proof of predictive power. Do not use future outcome columns as model input features.
+Only broker/terminal-available tick history can be exported. MQ5 compilation must be verified in MetaEditor; it has not been compiled in this environment. Bid/Ask labels are not execution simulation (fees, slippage, swaps, latency and fills are omitted). Use chronological splits with purging/embargo for overlapping samples; correlation is descriptive, not predictive evidence.
