@@ -14,6 +14,7 @@ Expected files:
 - `XAUUSD_AI_V2_Patterns.csv`
 - `XAUUSD_AI_V2_Pattern_Candles.csv`
 - `XAUUSD_AI_V2_M1_Bars.csv`
+- `XAUUSD_AI_V2_M1_Coverage.csv` (one row per monthly M1 history request; inspect COPY_ERROR and NO_BARS months)
 
 ## Build dataset
 
