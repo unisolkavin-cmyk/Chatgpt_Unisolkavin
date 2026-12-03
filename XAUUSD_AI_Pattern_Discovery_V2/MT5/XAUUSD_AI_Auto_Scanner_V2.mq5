@@ -9,7 +9,6 @@
 
 input ENUM_TIMEFRAMES InpTimeframe = PERIOD_M15;
 input string InpFilePrefix = "XAUUSD_AI_V2";
-input int InpM1ChunkMonths = 1;
 
 #define TIMER_INTERVAL_SECONDS 1
 #define BAR_BATCH_SIZE 1500
@@ -49,7 +48,7 @@ int OnInit()
 {
    CreateUi();
    EventSetTimer(TIMER_INTERVAL_SECONDS);
-   Print("XAUUSD AI Scanner V2.10 initialized on ",_Symbol,
+   Print("XAUUSD AI Scanner V3.00 initialized on ",_Symbol,
          ". Select Export bars + patterns or Export M1 OHLC.");
    return INIT_SUCCEEDED;
 }
