@@ -388,7 +388,6 @@ void StartTicksExport()
    if(!OpenCsv(InpFilePrefix+"_Tick_Coverage.csv",g_coverage_file)) return;
    FileWrite(g_coverage_file,"chunk_start_msc","chunk_end_msc","ticks_copied","status","error_code");
 
-   FileWrite(g_tick_file,"time_msc","bid","ask","last","volume","flags");
    g_tick_from_ms=(ulong)g_rates[0].time*1000;
    g_tick_to_ms=(ulong)(g_rates[g_bar_count-1].time+
                         PeriodSeconds(InpTimeframe))*1000+999;
