@@ -3,6 +3,7 @@ services:
     name: etf-pe-strategy-monitor
     runtime: python
     plan: starter
+    rootDir: etf_pe_monitor
     buildCommand: pip install -r requirements.txt
     startCommand: streamlit run app.py --server.port $PORT --server.address 0.0.0.0
     envVars:
