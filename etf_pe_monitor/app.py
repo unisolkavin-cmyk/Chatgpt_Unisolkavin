@@ -102,11 +102,13 @@ def median_snapshot(pe_df):
         start = pd.Timestamp(latest["obs_date"]) - pd.DateOffset(years=5)
         window = group[(pd.to_datetime(group["obs_date"]) >= start) &
                        (pd.to_datetime(group["obs_date"]) <= pd.Timestamp(latest["obs_date"]))]
-        median = float(window["pe"].median()) if len(window) else None
+        # Require a reasonably complete five-year daily history before issuing a signal.
+        median = float(window["pe"].median()) if len(window) >= 1000 else None
+        signal = ("INSUFFICIENT HISTORY" if median is None else
+                  ("BUY" if latest["pe"] < median else "WAIT"))
         rows.append({"Index": idx, "Latest date": latest["obs_date"],
                      "Current P/E": float(latest["pe"]), "5Y rolling median": median,
-                     "Observations": len(window),
-                     "Signal": "BUY" if median is not None and latest["pe"] < median else "WAIT"})
+                     "Observations": len(window), "Signal": signal})
     return pd.DataFrame(rows)
 
 st.title("ETF P/E Strategy Monitor")
@@ -153,7 +155,7 @@ else:
     chosen = st.selectbox("Select index", sorted(pe["index_name"].unique()))
     hist = pe[pe["index_name"] == chosen].copy().sort_values("obs_date")
     hist["obs_date"] = pd.to_datetime(hist["obs_date"])
-    hist["5Y rolling median"] = hist.set_index("obs_date")["pe"].rolling("1826D", min_periods=1).median().values
+    hist["5Y rolling median"] = hist.set_index("obs_date")["pe"].rolling("1826D", min_periods=1000).median().values
     fig = px.line(hist, x="obs_date", y=["pe", "5Y rolling median"],
                   labels={"value": "P/E", "obs_date": "Date", "variable": "Series"},
                   title=f"{chosen}: current P/E vs five-year rolling median")
