@@ -32,7 +32,7 @@ sent = 0
 for index_name, group in df.groupby("index_name"):
     group = group.sort_values("obs_date").copy()
     group = group.set_index("obs_date")
-    group["median_5y"] = group["pe"].rolling("1826D", min_periods=200).median()
+    group["median_5y"] = group["pe"].rolling("1826D", min_periods=1000).median()
     valid = group.dropna(subset=["median_5y"])
     if valid.empty:
         print(f"{index_name}: insufficient five-year history.")
@@ -50,12 +50,10 @@ for index_name, group in df.groupby("index_name"):
         if latest_date <= state.last_date:
             continue
         crossed = (not state.is_below) and below
-        conn.execute(text("UPDATE alert_state SET last_date=:d, is_below=:b WHERE index_name=:i"),
-                     {"i": index_name, "d": latest_date, "b": below})
     if crossed:
         diff = (float(latest["pe"]) / float(latest["median_5y"]) - 1) * 100
-        msg = (f"ETF P/E MEDIAN ALERT\n{index_name}\nDate: {latest_date}\n"
-               f"Current P/E: {latest['pe']:.2f}\n5Y rolling median: {latest['median_5y']:.2f}\n"
+        msg = (f"ETF P/E MEDIAN ALERT\\n{index_name}\\nDate: {latest_date}\\n"
+               f"Current P/E: {latest['pe']:.2f}\\n5Y rolling median: {latest['median_5y']:.2f}\\n"
                f"Below median by: {abs(diff):.2f}%")
         response = requests.post(
             f"https://api.telegram.org/bot{token}/sendMessage",
@@ -69,4 +67,9 @@ for index_name, group in df.groupby("index_name"):
                "m": float(latest["median_5y"]), "msg": msg})
         sent += 1
         print(f"Telegram alert sent: {index_name}")
+    with engine.begin() as conn:
+        conn.execute(text("""INSERT INTO alert_state(index_name,last_date,is_below)
+          VALUES (:i,:d,:b)
+          ON CONFLICT (index_name) DO UPDATE SET last_date=:d, is_below=:b"""),
+          {"i": index_name, "d": latest_date, "b": below})
 print(f"Completed. Alerts sent: {sent}")
