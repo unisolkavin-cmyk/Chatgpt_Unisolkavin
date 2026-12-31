@@ -52,8 +52,8 @@ for index_name, group in df.groupby("index_name"):
         crossed = (not state.is_below) and below
     if crossed:
         diff = (float(latest["pe"]) / float(latest["median_5y"]) - 1) * 100
-        msg = (f"ETF P/E MEDIAN ALERT\\n{index_name}\\nDate: {latest_date}\\n"
-               f"Current P/E: {latest['pe']:.2f}\\n5Y rolling median: {latest['median_5y']:.2f}\\n"
+        msg = (f"ETF P/E MEDIAN ALERT\n{index_name}\nDate: {latest_date}\n"
+               f"Current P/E: {latest['pe']:.2f}\n5Y rolling median: {latest['median_5y']:.2f}\n"
                f"Below median by: {abs(diff):.2f}%")
         response = requests.post(
             f"https://api.telegram.org/bot{token}/sendMessage",
