@@ -20,6 +20,7 @@ services:
     name: etf-pe-telegram-alerts
     runtime: python
     plan: starter
+    rootDir: etf_pe_monitor
     schedule: "30 13 * * 1-5"
     buildCommand: pip install -r requirements.txt
     startCommand: python alert_job.py
