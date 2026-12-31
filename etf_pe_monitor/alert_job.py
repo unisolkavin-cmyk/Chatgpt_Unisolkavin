@@ -32,7 +32,8 @@ sent = 0
 for index_name, group in df.groupby("index_name"):
     group = group.sort_values("obs_date").copy()
     group = group.set_index("obs_date")
-    group["median_5y"] = group["pe"].rolling("1826D", min_periods=1000).median()
+    min_obs = 200 if index_name == "NASDAQ-100 Forward" else 1000
+    group["median_5y"] = group["pe"].rolling("1826D", min_periods=min_obs).median()
     valid = group.dropna(subset=["median_5y"])
     if valid.empty:
         print(f"{index_name}: insufficient five-year history.")
